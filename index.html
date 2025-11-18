@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>UPI Link Builder & Share</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial; padding: 20px; max-width: 720px; margin: auto; }
+    h1 { font-size: 1.3rem; margin-bottom: 6px; }
+    form { display: grid; gap: 10px; }
+    label { font-size: .9rem; }
+    input[type="text"], input[type="number"] { width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #ccc; box-sizing: border-box; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    button { padding: 10px 14px; border-radius: 8px; border: none; background: #0066ff; color: white; cursor: pointer; }
+    button.secondary { background: #666; }
+    .output { margin-top: 12px; padding: 10px; background: #f6f6f8; border-radius: 8px; word-break: break-all; font-family: monospace; }
+    .hint { font-size: .85rem; color: #555; }
+  </style>
+</head>
+<body>
+
+  <h1>UPI Link Builder & Share</h1>
+  <p class="hint">Edit inputs then click <strong>Submit & Share</strong>. Uses Web Share API if available, otherwise copies link to clipboard.</p>
+
+  <form id="upiForm">
+    <label>pa (payee address)
+      <input id="pa" name="pa" type="text" required />
+    </label>
+
+    <label>pn (payee name)
+      <input id="pn" name="pn" type="text" />
+    </label>
+
+    <div class="row">
+      <label>mc (merchant code)
+        <input id="mc" name="mc" type="text" />
+      </label>
+      <label>tid (transaction id)
+        <input id="tid" name="tid" type="text" />
+      </label>
+    </div>
+
+    <div class="row">
+      <label>tr (reference)
+        <input id="tr" name="tr" type="text" />
+      </label>
+      <label>tn (transaction note)
+        <input id="tn" name="tn" type="text" />
+      </label>
+    </div>
+
+    <div class="row">
+      <label>am (amount)
+        <input id="am" name="am" type="text" />
+      </label>
+      <label>cu (currency)
+        <input id="cu" name="cu" type="text" value="INR" />
+      </label>
+    </div>
+
+    <div style="display:flex;gap:8px;">
+      <button id="submitBtn" type="submit">Submit & Share</button>
+      <button id="openBtn" type="button" class="secondary">Open UPI Link</button>
+      <button id="copyBtn" type="button" class="secondary">Copy Link</button>
+    </div>
+  </form>
+
+  <div class="output" id="result">Generated link will appear here.</div>
+
+  <script>
+    // Provided deep link (prefilled from your message)
+    const provided = 'aufmobile://upi://pay?pa=gpayrecharge@okpayaxis&pn=Airtel+Prepaid&mc=4814&tid=AXI5e7c61f4a8cc4736a06bbee6c8d13602&tr=BILe3273d372f38499c8b4a6e9571215431&tn=&am=33&cu=INR';
+
+    // Parses a URI like the provided string and returns an object of query params
+    function parseUpiLike(uri) {
+      try {
+        // Find the query part after '?'
+        const qIndex = uri.indexOf('?');
+        if (qIndex === -1) return {};
+        const qs = uri.slice(qIndex + 1);
+        const params = new URLSearchParams(qs);
+        const out = {};
+        for (const [k, v] of params.entries()) out[k] = v;
+        return out;
+      } catch (e) {
+        return {};
+      }
+    }
+
+    const params = parseUpiLike(provided);
+
+    // Prefill inputs
+    document.getElementById('pa').value = params.pa || '';
+    // Replace '+' with spaces for pn display
+    document.getElementById('pn').value = (params.pn ? params.pn.replace(/\+/g, ' ') : '');
+    document.getElementById('mc').value = params.mc || '';
+    document.getElementById('tid').value = params.tid || '';
+    document.getElementById('tr').value = params.tr || '';
+    document.getElementById('tn').value = params.tn || '';
+    document.getElementById('am').value = params.am || '';
+    document.getElementById('cu').value = params.cu || 'INR';
+
+    const form = document.getElementById('upiForm');
+    const result = document.getElementById('result');
+
+    // Build the UPI URI. Use the same scheme/prefix as original if it's present (we'll preserve "aufmobile://upi://pay" style if provided)
+    function buildUpiUri(options) {
+      // The scheme used in provided. If not known, default to 'upi://pay'
+      const prefix = provided.split('?')[0] || 'upi://pay';
+      const qp = new URLSearchParams();
+      if (options.pa) qp.set('pa', options.pa);
+      if (options.pn) qp.set('pn', options.pn);
+      if (options.mc) qp.set('mc', options.mc);
+      if (options.tid) qp.set('tid', options.tid);
+      if (options.tr) qp.set('tr', options.tr);
+      if (options.tn) qp.set('tn', options.tn);
+      if (options.am) qp.set('am', options.am);
+      if (options.cu) qp.set('cu', options.cu || 'INR');
+      return prefix + '?' + qp.toString();
+    }
+
+    function showLink(uri) {
+      result.textContent = uri;
+    }
+
+    async function shareOrCopy(uri) {
+      const shareData = {
+        title: 'UPI Payment',
+        text: 'UPI payment link',
+        url: uri
+      };
+
+      // Try Web Share API (mobile browsers)
+      if (navigator.share) {
+        try {
+          await navigator.share(shareData);
+          return { shared: true };
+        } catch (err) {
+          // User cancelled or share failed - fall through to copy
+          return { shared: false, error: err };
+        }
+      }
+
+      // Fallback: copy to clipboard
+      try {
+        await navigator.clipboard.writeText(uri);
+        return { copied: true };
+      } catch (err) {
+        // Last resort: select the result text for manual copy
+        return { copied: false, error: err };
+      }
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const data = {
+        pa: document.getElementById('pa').value.trim(),
+        pn: document.getElementById('pn').value.trim(),
+        mc: document.getElementById('mc').value.trim(),
+        tid: document.getElementById('tid').value.trim(),
+        tr: document.getElementById('tr').value.trim(),
+        tn: document.getElementById('tn').value.trim(),
+        am: document.getElementById('am').value.trim(),
+        cu: document.getElementById('cu').value.trim()
+      };
+
+      if (!data.pa) {
+        alert('pa (payee address) is required.');
+        return;
+      }
+
+      // When building query string, encode values properly
+      // URLSearchParams inside buildUpiUri already encodes them
+      const uri = buildUpiUri(data);
+      showLink(uri);
+
+      const res = await shareOrCopy(uri);
+      if (res.shared) {
+        result.textContent = uri + '\n\nShared using system share dialog.';
+      } else if (res.copied) {
+        result.textContent = uri + '\n\nCopied to clipboard (share not available).';
+        alert('Link copied to clipboard.');
+      } else {
+        result.textContent = uri + '\n\nCould not share or copy automatically. Select and copy manually.';
+        // Select text for manual copy
+        const range = document.createRange();
+        range.selectNodeContents(result);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    });
+
+    // Open the link (attempt to invoke UPI app). Useful for testing.
+    document.getElementById('openBtn').addEventListener('click', () => {
+      const data = {
+        pa: document.getElementById('pa').value.trim(),
+        pn: document.getElementById('pn').value.trim(),
+        mc: document.getElementById('mc').value.trim(),
+        tid: document.getElementById('tid').value.trim(),
+        tr: document.getElementById('tr').value.trim(),
+        tn: document.getElementById('tn').value.trim(),
+        am: document.getElementById('am').value.trim(),
+        cu: document.getElementById('cu').value.trim()
+      };
+      const uri = buildUpiUri(data);
+      showLink(uri);
+      // Try navigating to the URI
+      window.location.href = uri;
+    });
+
+    // Copy button copies the currently shown link (or builds a new one)
+    document.getElementById('copyBtn').addEventListener('click', async () => {
+      const data = {
+        pa: document.getElementById('pa').value.trim(),
+        pn: document.getElementById('pn').value.trim(),
+        mc: document.getElementById('mc').value.trim(),
+        tid: document.getElementById('tid').value.trim(),
+        tr: document.getElementById('tr').value.trim(),
+        tn: document.getElementById('tn').value.trim(),
+        am: document.getElementById('am').value.trim(),
+        cu: document.getElementById('cu').value.trim()
+      };
+      const uri = buildUpiUri(data);
+      showLink(uri);
+      try {
+        await navigator.clipboard.writeText(uri);
+        alert('Link copied to clipboard.');
+      } catch (err) {
+        alert('Could not copy automatically. Please select and copy the link displayed below.');
+      }
+    });
+
+    // Show the initial parsed link on load
+    (function init() {
+      const initial = buildUpiUri({
+        pa: document.getElementById('pa').value,
+        pn: document.getElementById('pn').value,
+        mc: document.getElementById('mc').value,
+        tid: document.getElementById('tid').value,
+        tr: document.getElementById('tr').value,
+        tn: document.getElementById('tn').value,
+        am: document.getElementById('am').value,
+        cu: document.getElementById('cu').value
+      });
+      showLink(initial);
+    })();
+  </script>
+</body>
+</html>
